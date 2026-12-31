@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GitHub連携 Botコマンドビルダー</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #c9d1d9;
+      --accent: #58a6ff;
+      --green: #238636;
+      --green-hover: #2ea043;
+      --danger: #da3633;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.5rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      color: #fff;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      font-size: 1.1rem;
+      margin-top: 0;
+      color: var(--accent);
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    input, select, textarea {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      flex: 1;
+      min-width: 180px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 80px;
+      resize: vertical;
+      font-family: inherit;
+    }
+    button {
+      background: var(--green);
+      color: #fff;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      font-weight: bold;
+      transition: background 0.2s;
+    }
+    button:hover { background: var(--green-hover); }
+    button.secondary {
+      background: #21262d;
+      border: 1px solid var(--border);
+    }
+    button.secondary:hover { background: #30363d; }
+    button.danger { background: var(--danger); padding: 4px 10px; font-size: 0.8rem; }
+    .cmd-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .cmd-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 14px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .cmd-info strong { color: var(--accent); font-size: 1.05rem; }
+    .cmd-info p { margin: 4px 0 0; font-size: 0.9rem; white-space: pre-wrap; }
+    pre {
+      background: #010409;
+      border: 1px solid var(--border);
+      padding: 12px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 0.85rem;
+      color: #a5d6ff;
+    }
+    .status {
+      font-size: 0.85rem;
+      margin-top: 8px;
+      color: #8b949e;
+    }
+    .status.ok { color: #3fb950; }
+    .status.err { color: #f85149; }
+    .badge {
+      display: inline-block;
+      background: #1f6feb33;
+      color: var(--accent);
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      margin-left: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🤖 GitHub連携 Botコマンドビルダー</h1>
+
+    <!-- 1. GitHub連携設定 -->
+    <div class="card">
+      <h2>1. GitHub連携 & リポジトリ選択</h2>
+      <div class="row">
+        <input type="password" id="ghToken" placeholder="GitHub Personal Access Token (repo権限)">
+        <button onclick="fetchRepos()">リポジトリ読込</button>
+      </div>
+      <div class="row">
+        <select id="repoSelect" onchange="onRepoChange()">
+          <option value="">-- リポジトリを読み込んで選択してください --</option>
+        </select>
+        <input type="text" id="filePath" value="bot-commands.json" placeholder="保存先ファイル名 (例: commands.json)">
+      </div>
+      <div id="ghStatus" class="status">※トークンはブラウザ内のみで使用され、外部サーバーには送信されません。</div>
+    </div>
+
+    <!-- 2. コマンド作成フォーム -->
+    <div class="card">
+      <h2>2. Botコマンド作成</h2>
+      <div class="row">
+        <input type="text" id="cmdTrigger" placeholder="コマンド名 (例: !hello または /help)">
+        <select id="cmdType">
+          <option value="text">テキスト返信</option>
+          <option value="embed">リッチメッセージ (Embed風)</option>
+          <option value="random">ランダム返信 (改行区切り)</option>
+        </select>
+      </div>
+      <div class="row">
+        <textarea id="cmdResponse" placeholder="Botの返信内容を入力...（ランダム返信の場合は1行に1つずつ入力）"></textarea>
+      </div>
+      <button onclick="addCommand()">＋ コマンドを追加</button>
+    </div>
+
+    <!-- 3. 登録済みコマンド一覧 -->
+    <div class="card">
+      <h2>3. コマンド一覧 <span id="cmdCount" class="badge">0件</span></h2>
+      <ul id="cmdList" class="cmd-list"></ul>
+    </div>
+
+    <!-- 4. 出力 & GitHub保存 -->
+    <div class="card">
+      <h2>4. 出力 ＆ リポジトリへ保存</h2>
+      <div class="row">
+        <select id="outputFormat" onchange="renderCode()">
+          <option value="json">JSONデータ (汎用設定ファイル)</option>
+          <option value="discordjs">Discord.js (Node.js) コード</option>
+          <option value="discordpy">discord.py (Python) コード</option>
+        </select>
+        <button class="secondary" onclick="copyCode()">📋 コードをコピー</button>
+        <button onclick="pushToGitHub()">🚀 選択リポジトリに保存 (Push)</button>
+      </div>
+      <pre id="codePreview">// ここにコードが生成されます</pre>
+      <div id="pushStatus" class="status"></div>
+    </div>
+  </div>
+
+  <script>
+    let commands = JSON.parse(localStorage.getItem('bot_builder_cmds') || '[]');
+    let currentFileSha = null;
+
+    // 初期表示
+    renderList();
+    renderCode();
+
+    // GitHubリポジトリ一覧を取得
+    async function fetchRepos() {
+      const token = document.getElementById('ghToken').value.trim();
+      const status = document.getElementById('ghStatus');
+      const select = document.getElementById('repoSelect');
+
+      if (!token) {
+        status.textContent = 'エラー: GitHubトークンを入力してください。';
+        status.className = 'status err';
+        return;
+      }
+
+      status.textContent = 'リポジトリを取得中...';
+      status.className = 'status';
+
+      try {
+        const res = await fetch('https://api.github.com/user/repos?per_page=100&sort=updated', {
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/vnd.github+json'
+          }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: トークンを確認してください`);
+        const repos = await res.json();
+
+        select.innerHTML = '<option value="">-- リポジトリを選択 --</option>';
+        repos.forEach(repo => {
+          const opt = document.createElement('option');
+          opt.value = repo.full_name;
+          opt.textContent = `${repo.full_name} ${repo.private ? '(Private)' : '(Public)'}`;
+          select.appendChild(opt);
+        });
+
+        status.textContent = `✅ ${repos.length}件のリポジトリを読み込みました。`;
+        status.className = 'status ok';
+      } catch (err) {
+        status.textContent = `❌ 取得失敗: ${err.message}`;
+        status.className = 'status err';
+      }
+    }
+
+    // リポジトリ選択時に既存ファイルがあれば読み込む
+    async function onRepoChange() {
+      const repo = document.getElementById('repoSelect').value;
+      const path = document.getElementById('filePath').value.trim();
+      const token = document.getElementById('ghToken').value.trim();
+      const status = document.getElementById('ghStatus');
+      currentFileSha = null;
+
+      if (!repo || !token || !path) return;
+
+      try {
+        const res = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/vnd.github+json'
+          }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          currentFileSha = data.sha;
+          if (path.endsWith('.json')) {
+            const decoded = decodeURIComponent(escape(atob(data.content.replace(/\n/g, ''))));
+            const parsed = JSON.parse(decoded);
+            if (Array.isArray(parsed)) {
+              commands = parsed;
+              saveLocal();
+              renderList();
+              renderCode();
+              status.textContent = `✅ リポジトリ内の既存 ${path} を読み込みました。`;
+              status.className = 'status ok';
+            }
+          } else {
+            status.textContent = `ℹ️ 既存ファイル ${path} を検出しました（上書き保存可能です）。`;
+            status.className = 'status ok';
+          }
+        } else {
+          status.textContent = `ℹ️ ${path} は新規作成されます。`;
+          status.className = 'status';
+        }
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+
+    // コマンド追加
+    function addCommand() {
+      const trigger = document.getElementById('cmdTrigger').value.trim();
+      const type = document.getElementById('cmdType').value;
+      const response = document.getElementById('cmdResponse').value.trim();
+
+      if (!trigger || !response) {
+        alert('コマンド名と返信内容を入力してください。');
+        return;
+      }
+
+      commands.push({ id: Date.now(), trigger, type, response });
+      document.getElementById('cmdTrigger').value = '';
+      document.getElementById('cmdResponse').value = '';
+
+      saveLocal();
+      renderList();
+      renderCode();
+    }
+
+    // コマンド削除
+    function deleteCommand(id) {
+      commands = commands.filter(c => c.id !== id);
+      saveLocal();
+      renderList();
+      renderCode();
+    }
+
+    function saveLocal() {
+      localStorage.setItem('bot_builder_cmds', JSON.stringify(commands));
+    }
+
+    // 一覧描画
+    function renderList() {
+      const list = document.getElementById('cmdList');
+      document.getElementById('cmdCount').textContent = `${commands.length}件`;
+      list.innerHTML = '';
+
+      if (commands.length === 0) {
+        list.innerHTML = '<li style="color:#8b949e; font-size:0.9rem;">まだコマンドがありません。上のフォームから追加してください。</li>';
+        return;
+      }
+
+      commands.forEach(cmd => {
+        const li = document.createElement('li');
+        li.className = 'cmd-item';
+        li.innerHTML = `
+          <div class="cmd-info">
+            <strong>${escapeHtml(cmd.trigger)}</strong> <span class="badge">${cmd.type}</span>
+            <p>${escapeHtml(cmd.response)}</p>
+          </div>
+          <button class="danger" onclick="deleteCommand(${cmd.id})">削除</button>
+        `;
+        list.appendChild(li);
+      });
+    }
+
+    // コード生成
+    function renderCode() {
+      const format = document.getElementById('outputFormat').value;
+      const preview = document.getElementById('codePreview');
+      let output = '';
+
+      if (format === 'json') {
+        output = JSON.stringify(commands, null, 2);
+      } else if (format === 'discordjs') {
+        const cases = commands.map(c => {
+          if (c.type === 'random') {
+            const arr = JSON.stringify(c.response.split('\n').filter(Boolean));
+            return `  if (msg.content === ${JSON.stringify(c.trigger)}) {\n    const list = ${arr};\n    msg.reply(list[Math.floor(Math.random() * list.length)]);\n  }`;
+          }
+          return `  if (msg.content === ${JSON.stringify(c.trigger)}) {\n    msg.reply(${JSON.stringify(c.response)});\n  }`;
+        }).join('\n');
+
+        output = `// discord.js v14 Botコード\nconst { Client, GatewayIntentBits } = require('discord.js');\nconst client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });\n\nclient.on('messageCreate', (msg) => {\n  if (msg.author.bot) return;\n${cases}\n});\n\nclient.login('YOUR_BOT_TOKEN');`;
+      } else if (format === 'discordpy') {
+        const cases = commands.map(c => {
+          if (c.type === 'random') {
+            const arr = JSON.stringify(c.response.split('\n').filter(Boolean));
+            return `    if message.content == ${JSON.stringify(c.trigger)}:\n        await message.channel.send(random.choice(${arr}))`;
+          }
+          return `    if message.content == ${JSON.stringify(c.trigger)}:\n        await message.channel.send(${JSON.stringify(c.response)})`;
+        }).join('\n');
+
+        output = `# discord.py Botコード\nimport discord\nimport random\n\nintents = discord.Intents.default()\nintents.message_content = True\nclient = discord.Client(intents=intents)\n\n@client.event\nasync def on_message(message):\n    if message.author.bot:\n        return\n${cases}\n\nclient.run('YOUR_BOT_TOKEN')`;
+      }
+
+      preview.textContent = output;
+    }
+
+    // クリップボードコピー
+    function copyCode() {
+      const code = document.getElementById('codePreview').textContent;
+      navigator.clipboard.writeText(code).then(() => {
+        alert('コードをクリップボードにコピーしました！');
+      });
+    }
+
+    // GitHubリポジトリへ直接Push
+    async function pushToGitHub() {
+      const token = document.getElementById('ghToken').value.trim();
+      const repo = document.getElementById('repoSelect').value;
+      const path = document.getElementById('filePath').value.trim();
+      const content = document.getElementById('codePreview').textContent;
+      const pushStatus = document.getElementById('pushStatus');
+
+      if (!token || !repo || !path) {
+        pushStatus.textContent = '❌ トークン・リポジトリ・保存先ファイル名をすべて指定してください。';
+        pushStatus.className = 'status err';
+        return;
+      }
+
+      pushStatus.textContent = 'GitHubへ送信中...';
+      pushStatus.className = 'status';
+
+      // UTF-8文字列をBase64エンコード
+      const base64Content = btoa(unescape(encodeURIComponent(content)));
+
+      // 最新のSHAを再確認
+      try {
+        const checkRes = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (checkRes.ok) {
+          const checkData = await checkRes.json();
+          currentFileSha = checkData.sha;
+        }
+      } catch (_) {}
+
+      const body = {
+        message: `Update ${path} via Bot Command Builder`,
+        content: base64Content
+      };
+      if (currentFileSha) body.sha = currentFileSha;
+
+      try {
+        const res = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
+          method: 'PUT',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(body)
+        });
+
+        if (!res.ok) {
+          const errData = await res.json();
+          throw new Error(errData.message || `HTTP ${res.status}`);
+        }
+
+        const result = await res.json();
+        currentFileSha = result.content.sha;
+        pushStatus.textContent = `✅ 保存完了！ ${repo}/${path} にコミットしました。`;
+        pushStatus.className = 'status ok';
+      } catch (err) {
+        pushStatus.textContent = `❌ 保存エラー: ${err.message}`;
+        pushStatus.className = 'status err';
+      }
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+  </script>
+</body>
+</html>
